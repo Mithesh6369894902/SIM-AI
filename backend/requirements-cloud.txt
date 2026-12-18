@@ -11,7 +11,6 @@ python-multipart==0.0.20
 networkx==3.4.2
 pypdf==5.1.0
 google-genai>=1.0.0
+google-auth>=2.35.0
 pytest==8.3.4
 pytest-asyncio==0.25.0
-
-Pillow>=11.3.0

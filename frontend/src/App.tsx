@@ -67,6 +67,27 @@ function SimAiApp() {
   const refreshSeqRef = useRef(0);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authErr = params.get("auth_error");
+    if (authErr) {
+      const messages: Record<string, string> = {
+        google_cancelled: "Google sign-in was cancelled.",
+        google_unavailable: "Google sign-in is not configured on this server.",
+        google_invalid_state: "Google sign-in session could not be verified. Please try again.",
+        google_expired_state: "Google sign-in timed out. Please try again.",
+        google_invalid_token: "Google identity verification failed. Please try again.",
+        account_exists_password:
+          "An account with this email already exists. Please sign in with your email and password.",
+        account_disabled: "This account is currently disabled.",
+        google_failed: "Google sign-in could not be completed. Please try again.",
+      };
+      setAuthSessionError(messages[authErr] || "Authentication could not be completed.");
+      setAuthModalOpen(true);
+      params.delete("auth_error");
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+      window.history.replaceState({}, "", nextUrl);
+    }
+
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
     const onBeforeInstall = (e: Event) => {

@@ -23,7 +23,9 @@ class User(Base):
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String(254), unique=True, nullable=False, index=True)
     display_name = Column(String(120), nullable=False, default="")
-    password_hash = Column(String(256), nullable=False)
+    password_hash = Column(String(256), nullable=True)
+    auth_provider = Column(String(32), nullable=False, default="password")
+    google_sub = Column(String(128), unique=True, nullable=True, index=True)
     is_active = Column(Boolean, nullable=False, default=True)
     email_verified = Column(Boolean, nullable=False, default=False)
     email_verified_at = Column(DateTime(timezone=True), nullable=True)
@@ -48,6 +50,19 @@ class AuthToken(Base):
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     user = relationship("User", back_populates="auth_tokens")
+
+
+class OAuthState(Base):
+    __tablename__ = "oauth_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    provider = Column(String(32), nullable=False, default="google")
+    state_hash = Column(String(128), unique=True, nullable=False, index=True)
+    nonce = Column(String(128), nullable=False)
+    code_verifier = Column(String(256), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    used_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
 
 class UserSession(Base):

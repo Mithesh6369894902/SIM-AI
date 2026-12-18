@@ -5,12 +5,15 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth import (
     SESSION_COOKIE_NAME,
     _hash_session_token,
+    add_session_to_db,
     check_brute_force,
     clear_login_failures,
     create_user_session,
@@ -22,7 +25,16 @@ from app.auth import (
 from app.config import settings
 from app.database import get_db
 from app.email_service import send_auth_email
-from app.models import AuthToken, Conversation, Intention, SavedContent, User, UserSession
+from app.google_oauth import (
+    build_google_authorize_url,
+    exchange_code_for_tokens,
+    generate_pkce_pair,
+    is_google_oauth_enabled,
+    resolve_frontend_redirect_base,
+    resolve_google_redirect_uri,
+    verify_google_id_token,
+)
+from app.models import AuthToken, Conversation, Intention, OAuthState, SavedContent, User, UserSession
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -86,6 +98,7 @@ def _user_summary(user: User) -> dict:
         "id": user.id,
         "email": user.email,
         "display_name": user.display_name or user.email.split("@", 1)[0],
+        "auth_provider": user.auth_provider or "password",
         "email_verified": bool(user.email_verified),
         "daily_cloud_requests": user.daily_cloud_requests,
         "daily_cloud_limit": settings.daily_cloud_request_limit,
@@ -143,6 +156,8 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
     email = payload.email.strip().lower()
     if not EMAIL_RE.match(email):
         raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+    if len(payload.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must contain at least 8 characters.")
     existing = db.query(User).filter(User.email == email).first()
     if existing:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -151,12 +166,24 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
         email=email,
         display_name=(payload.display_name or "").strip()[:120] or email.split("@", 1)[0],
         password_hash=hash_password(payload.password),
+        auth_provider="password",
     )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+    try:
+        db.add(user)
+        db.flush()
+        raw_token, _ = add_session_to_db(db, user)
+        db.commit()
+        db.refresh(user)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Registration could not be completed. Please try again.",
+        )
 
-    raw_token, _ = create_user_session(db, user)
     _set_session_cookie(response, raw_token)
     return {"user": _user_summary(user)}
 
@@ -348,3 +375,152 @@ def export_user_data(request: Request, db: Session = Depends(get_db)):
             for g in goals
         ],
     }
+
+
+def _oauth_error_redirect(request: Request, code: str) -> RedirectResponse:
+    base = resolve_frontend_redirect_base(request)
+    res = RedirectResponse(url=f"{base}/?auth_error={code}", status_code=302)
+    res.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return res
+
+
+@router.get("/google/status")
+def google_oauth_status(response: Response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return {
+        "enabled": is_google_oauth_enabled(),
+        "client_id_configured": bool(settings.google_client_id.strip()),
+    }
+
+
+@router.get("/google/start")
+def google_oauth_start(request: Request, db: Session = Depends(get_db)):
+    if not is_google_oauth_enabled():
+        raise HTTPException(
+            status_code=503,
+            detail="Google sign-in is not configured on this server.",
+        )
+    raw_state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
+    code_verifier, code_challenge = generate_pkce_pair()
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+
+    db.add(
+        OAuthState(
+            provider="google",
+            state_hash=_hash_session_token(raw_state),
+            nonce=nonce,
+            code_verifier=code_verifier,
+            expires_at=expires_at,
+        )
+    )
+    db.commit()
+
+    redirect_uri = resolve_google_redirect_uri(request)
+    auth_url = build_google_authorize_url(
+        redirect_uri=redirect_uri,
+        state=raw_state,
+        nonce=nonce,
+        code_challenge=code_challenge,
+    )
+    res = RedirectResponse(url=auth_url, status_code=302)
+    res.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    return res
+
+
+@router.get("/google/callback")
+async def google_oauth_callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+    db: Session = Depends(get_db),
+):
+    if error:
+        return _oauth_error_redirect(
+            request,
+            "google_cancelled" if error == "access_denied" else "google_failed",
+        )
+    if not is_google_oauth_enabled():
+        return _oauth_error_redirect(request, "google_unavailable")
+    if not code or not state:
+        return _oauth_error_redirect(request, "google_invalid_state")
+
+    state_hash = _hash_session_token(state.strip())
+    oauth_rec = (
+        db.query(OAuthState)
+        .filter(OAuthState.state_hash == state_hash, OAuthState.provider == "google")
+        .first()
+    )
+    if not oauth_rec or oauth_rec.used_at is not None:
+        return _oauth_error_redirect(request, "google_invalid_state")
+
+    exp = oauth_rec.expires_at
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if exp <= datetime.now(timezone.utc):
+        return _oauth_error_redirect(request, "google_expired_state")
+
+    oauth_rec.used_at = datetime.now(timezone.utc)
+    db.commit()
+
+    redirect_uri = resolve_google_redirect_uri(request)
+    try:
+        token_data = await exchange_code_for_tokens(
+            code=code,
+            code_verifier=oauth_rec.code_verifier,
+            redirect_uri=redirect_uri,
+        )
+        id_token_jwt = str(token_data.get("id_token") or "")
+        if not id_token_jwt:
+            return _oauth_error_redirect(request, "google_invalid_token")
+        identity = verify_google_id_token(id_token_jwt, expected_nonce=oauth_rec.nonce)
+    except Exception:
+        return _oauth_error_redirect(request, "google_invalid_token")
+
+    sub = identity["sub"]
+    email = identity["email"]
+    name = identity["name"]
+
+    # Identify Google accounts strictly by Google's stable `sub` identifier
+    user = db.query(User).filter(User.google_sub == sub).first()
+    if user is None:
+        # Never automatically merge an existing password account based only on matching email
+        email_conflict = db.query(User).filter(User.email == email).first()
+        if email_conflict is not None:
+            return _oauth_error_redirect(request, "account_exists_password")
+
+        user = User(
+            email=email,
+            display_name=name,
+            password_hash=None,
+            auth_provider="google",
+            google_sub=sub,
+            email_verified=True,
+            email_verified_at=datetime.now(timezone.utc),
+        )
+        try:
+            db.add(user)
+            db.flush()
+            raw_token, _ = add_session_to_db(db, user)
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return _oauth_error_redirect(request, "google_failed")
+        except Exception:
+            db.rollback()
+            return _oauth_error_redirect(request, "google_failed")
+    else:
+        if not user.is_active:
+            return _oauth_error_redirect(request, "account_disabled")
+        try:
+            raw_token, _ = add_session_to_db(db, user)
+            db.commit()
+        except Exception:
+            db.rollback()
+            return _oauth_error_redirect(request, "google_failed")
+
+    base = resolve_frontend_redirect_base(request)
+    res = RedirectResponse(url=f"{base}/", status_code=302)
+    _set_session_cookie(res, raw_token)
+    return res

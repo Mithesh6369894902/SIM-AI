@@ -27,7 +27,9 @@ def hash_password(password: str) -> str:
     return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt.hex()}${dk.hex()}"
 
 
-def verify_password(password: str, stored_hash: str) -> bool:
+def verify_password(password: str, stored_hash: str | None) -> bool:
+    if not stored_hash:
+        return False
     try:
         scheme, iter_str, salt_hex, dk_hex = stored_hash.split("$", 3)
         if scheme != "pbkdf2_sha256":
@@ -70,7 +72,8 @@ def clear_login_failures(key: str) -> None:
     _LOGIN_FAILURES.pop(key, None)
 
 
-def create_user_session(db: Session, user: User) -> tuple[str, datetime]:
+def add_session_to_db(db: Session, user: User) -> tuple[str, datetime]:
+    """Attach a new UserSession to the active transaction without committing prematurely."""
     raw_token = secrets.token_urlsafe(36)
     expires_at = datetime.now(timezone.utc) + timedelta(hours=settings.session_ttl_hours)
     sess = UserSession(
@@ -79,6 +82,11 @@ def create_user_session(db: Session, user: User) -> tuple[str, datetime]:
         expires_at=expires_at,
     )
     db.add(sess)
+    return raw_token, expires_at
+
+
+def create_user_session(db: Session, user: User) -> tuple[str, datetime]:
+    raw_token, expires_at = add_session_to_db(db, user)
     db.commit()
     return raw_token, expires_at
 

@@ -17,25 +17,51 @@ import { API_ORIGIN } from "../config/env";
 
 const API_BASE = `${API_ORIGIN}/api`;
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    credentials: "include",
-    cache: "no-store",
-    headers: {
-      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-      ...(init?.headers || {}),
-    },
-    ...init,
-  });
-  if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
-    try {
-      const err = await res.json();
-      detail = err.detail || detail;
-    } catch {
-      // ignore json parse error
+export const GOOGLE_AUTH_START_URL = `${API_BASE}/auth/google/start`;
+
+function formatApiError(status: number, body: unknown): string {
+  if (status === 502 || status === 503 || status === 504) {
+    return "The server is starting. Please try again shortly.";
+  }
+  if (status === 429) {
+    return "Too many attempts. Please wait a moment and try again.";
+  }
+  if (body && typeof body === "object" && "detail" in body) {
+    const d = (body as { detail: unknown }).detail;
+    if (typeof d === "string" && d.trim()) return d;
+    if (Array.isArray(d) && d.length > 0) {
+      const first = d[0] as { msg?: string };
+      if (first?.msg) return String(first.msg).replace(/^Value error,\s*/i, "");
     }
-    throw new Error(detail);
+  }
+  if (status === 401) return "Your session has expired. Please sign in again.";
+  if (status === 403) return "You do not have permission to perform this action.";
+  return `Unable to complete request (${status}). Please try again.`;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      credentials: "include",
+      cache: "no-store",
+      headers: {
+        ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+        ...(init?.headers || {}),
+      },
+      ...init,
+    });
+  } catch {
+    throw new Error("Unable to reach the server. Please check your connection and try again.");
+  }
+  if (!res.ok) {
+    let parsed: unknown = null;
+    try {
+      parsed = await res.json();
+    } catch {
+      // non-JSON proxy or server error
+    }
+    throw new Error(formatApiError(res.status, parsed));
   }
   return res.json() as Promise<T>;
 }
@@ -58,6 +84,8 @@ export interface AuthStatus {
 
 export const api = {
   getAuthMe: () => request<AuthStatus>("/auth/me"),
+  getGoogleAuthStatus: () =>
+    request<{ enabled: boolean; client_id_configured: boolean }>("/auth/google/status"),
   register: (email: string, password: string, display_name = "") =>
     request<{ user: AuthUser }>("/auth/register", {
       method: "POST",

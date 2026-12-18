@@ -53,6 +53,18 @@ def run_safe_migrations() -> None:
             if "email_verified_at" not in ucols:
                 ts_type = "DATETIME" if is_sqlite else "TIMESTAMP WITH TIME ZONE"
                 conn.exec_driver_sql(f"ALTER TABLE users ADD COLUMN email_verified_at {ts_type}")
+            if "auth_provider" not in ucols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE users ADD COLUMN auth_provider VARCHAR(32) NOT NULL DEFAULT 'password'"
+                )
+            if "google_sub" not in ucols:
+                conn.exec_driver_sql("ALTER TABLE users ADD COLUMN google_sub VARCHAR(128)")
+                conn.exec_driver_sql(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)"
+                )
+            if not is_sqlite:
+                # Allow Google OAuth users without local passwords on existing PostgreSQL tables
+                conn.exec_driver_sql("ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL")
 
         if "conversations" in existing_tables:
             cols = {c["name"] for c in inspector.get_columns("conversations")}
