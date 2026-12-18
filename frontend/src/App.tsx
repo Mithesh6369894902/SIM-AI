@@ -1,17 +1,15 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { Menu } from "lucide-react";
-import { api } from "./api/client";
+import { Download, LogIn, LogOut, Menu, WifiOff } from "lucide-react";
+import { api, type AuthStatus } from "./api/client";
+import { AuthGateModal } from "./components/AuthGateModal";
 import { BrandLogo } from "./components/BrandLogo";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { ModeSwitcher, type AppMode } from "./components/ModeSwitcher";
 import { PrivacyStatus } from "./components/PrivacyStatus";
 import { Sidebar } from "./components/Sidebar";
 import { ThemeProvider } from "./context/ThemeContext";
+import { ShieldWorkspace } from "./features/shield/ShieldWorkspace";
 import { ChatPage } from "./pages/ChatPage";
-
-const ShieldWorkspace = lazy(() =>
-  import("./features/shield/ShieldWorkspace").then((m) => ({ default: m.ShieldWorkspace }))
-);
 const CapabilitiesPage = lazy(() =>
   import("./pages/CapabilitiesPage").then((m) => ({ default: m.CapabilitiesPage }))
 );
@@ -58,9 +56,38 @@ function SimAiApp() {
 
   const [preselectedCapId, setPreselectedCapId] = useState<string | null>(null);
   const [prefillPrompt, setPrefillPrompt] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
+  const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+    };
+  }, []);
 
   const refreshAll = useCallback(async () => {
     try {
+      const auth = await api.getAuthMe();
+      setAuthStatus(auth);
+      if (auth.require_auth && !auth.authenticated) {
+        setAuthModalOpen(true);
+        return;
+      }
       const [h, caps, convs, conts, ints, dash] = await Promise.all([
         api.getHealth(),
         api.getCapabilities(),
@@ -76,7 +103,7 @@ function SimAiApp() {
       setIntentions(ints);
       setDashboard(dash);
     } catch {
-      // backend may still be starting
+      // backend may still be starting or offline
     }
   }, [searchQuery]);
 
@@ -211,9 +238,58 @@ function SimAiApp() {
           </div>
 
           <div className="flex items-center gap-2">
+            {installPrompt && (
+              <button
+                type="button"
+                onClick={async () => {
+                  installPrompt.prompt();
+                  await installPrompt.userChoice;
+                  setInstallPrompt(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+              >
+                <Download className="h-3.5 w-3.5 text-[#6D28D9]" />
+                <span className="hidden sm:inline">Install App</span>
+              </button>
+            )}
+            {authStatus?.authenticated && authStatus.user ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await api.logout();
+                  setActiveConv(null);
+                  await refreshAll();
+                }}
+                title={`Signed in as ${authStatus.user.email}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{authStatus.user.display_name}</span>
+              </button>
+            ) : (
+              mode === "intelligence" && (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Sign In</span>
+                </button>
+              )
+            )}
             <PrivacyStatus mode={mode} />
           </div>
         </header>
+
+        {!isOnline && (
+          <div className="flex items-center justify-center gap-2 border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-200">
+            <WifiOff className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              You are offline. Cloud AI requires internet; cached UI and on-device SIM Shield remain available.
+            </span>
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto">
           <Suspense
@@ -266,6 +342,20 @@ function SimAiApp() {
           </Suspense>
         </div>
       </main>
+
+      <AuthGateModal
+        open={authModalOpen && mode === "intelligence"}
+        required={Boolean(authStatus?.require_auth && !authStatus?.authenticated)}
+        onSuccess={() => {
+          setAuthModalOpen(false);
+          refreshAll();
+        }}
+        onClose={() => setAuthModalOpen(false)}
+        onSwitchToShield={() => {
+          setAuthModalOpen(false);
+          handleModeSwitch("shield");
+        }}
+      />
     </div>
   );
 }

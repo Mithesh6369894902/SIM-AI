@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -26,7 +26,10 @@ async def health_check(db: Session = Depends(get_db)):
     ollama_url = url_setting.value if url_setting else settings.ollama_base_url
     active_model = model_setting.value if model_setting else settings.default_model
 
-    ollama_ok, models = await check_ollama_status(ollama_url)
+    if settings.effective_ollama_enabled:
+        ollama_ok, models = await check_ollama_status(ollama_url)
+    else:
+        ollama_ok, models = False, []
 
     return HealthResponse(
         status="ok" if db_ok else "degraded",
@@ -37,4 +40,19 @@ async def health_check(db: Session = Depends(get_db)):
         ollama_model=active_model,
         available_models=models,
         embedding_backend=embedding_engine.backend_name,
+        runtime_mode=settings.runtime_mode,
+        require_auth=settings.effective_require_auth,
     )
+
+
+@router.get("/ready")
+async def readiness_check(db: Session = Depends(get_db)):
+    """Strict readiness probe failing closed when cloud production requirements are missing."""
+    errors = settings.validate_cloud_readiness()
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception as exc:
+        errors.append(f"Database unreachable: {exc}")
+    if errors:
+        raise HTTPException(status_code=503, detail="; ".join(errors))
+    return {"ready": True, "runtime_mode": settings.runtime_mode}

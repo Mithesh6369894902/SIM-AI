@@ -4,6 +4,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from app.auth import get_active_owner_id, owner_filter
 from app.config import settings
 from app.database import get_db
 from app.engines.embeddings import embedding_engine
@@ -43,13 +44,18 @@ def _persist_content(
     platform: str,
     user_purpose: str | None,
     intention_id: int | None,
+    owner_id: int | None = None,
 ) -> dict:
     if intention_id is not None:
-        intent = db.query(Intention).filter(Intention.id == intention_id).first()
+        intent = (
+            db.query(Intention)
+            .filter(Intention.id == intention_id, owner_filter(Intention.user_id, owner_id))
+            .first()
+        )
         if not intent:
             raise HTTPException(status_code=404, detail="Linked intention not found.")
 
-    existing = db.query(SavedContent).all()
+    existing = db.query(SavedContent).filter(owner_filter(SavedContent.user_id, owner_id)).all()
     hist_hits = embedding_engine.search(
         text, [(c.id, c.embedding_json) for c in existing], top_k=5
     )
@@ -65,6 +71,7 @@ def _persist_content(
     emb = embedding_engine.embed_text(f"{title}\n{text}\n{user_purpose or ''}")
 
     record = SavedContent(
+        user_id=owner_id,
         title=title.strip(),
         text=text.strip(),
         source_url=source_url,
@@ -79,6 +86,7 @@ def _persist_content(
     db.flush()
 
     delta_row = KnowledgeDeltaRecord(
+        user_id=owner_id,
         content_id=record.id,
         intention_id=intention_id,
         repeated_concepts_json=json.dumps(delta.repeated_concepts),
@@ -123,9 +131,10 @@ def _persist_content(
 def list_content(
     platform: str | None = None,
     intention_id: int | None = None,
+    owner_id: int | None = Depends(get_active_owner_id),
     db: Session = Depends(get_db),
 ):
-    q = db.query(SavedContent)
+    q = db.query(SavedContent).filter(owner_filter(SavedContent.user_id, owner_id))
     if platform:
         q = q.filter(SavedContent.platform == platform)
     if intention_id is not None:
@@ -135,7 +144,11 @@ def list_content(
 
 
 @router.post("")
-def create_content(payload: ContentCreate, db: Session = Depends(get_db)):
+def create_content(
+    payload: ContentCreate,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
     return _persist_content(
         db=db,
         title=payload.title,
@@ -144,6 +157,7 @@ def create_content(payload: ContentCreate, db: Session = Depends(get_db)):
         platform=payload.platform,
         user_purpose=payload.user_purpose,
         intention_id=payload.intention_id,
+        owner_id=owner_id,
     )
 
 
@@ -154,6 +168,7 @@ async def upload_content_file(
     platform: str = Form(default="Uploaded Document"),
     user_purpose: str | None = Form(default=None),
     intention_id: int | None = Form(default=None),
+    owner_id: int | None = Depends(get_active_owner_id),
     db: Session = Depends(get_db),
 ):
     safe_name = Path(file.filename or "upload.txt").name
@@ -203,12 +218,17 @@ async def upload_content_file(
         platform=platform,
         user_purpose=user_purpose,
         intention_id=intention_id,
+        owner_id=owner_id,
     )
 
 
 @router.post("/search", response_model=list[ContentSearchHit])
-def semantic_search_content(payload: ContentSearchRequest, db: Session = Depends(get_db)):
-    q = db.query(SavedContent)
+def semantic_search_content(
+    payload: ContentSearchRequest,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    q = db.query(SavedContent).filter(owner_filter(SavedContent.user_id, owner_id))
     if payload.platform:
         q = q.filter(SavedContent.platform == payload.platform)
     if payload.intention_id is not None:
@@ -230,12 +250,25 @@ def semantic_search_content(payload: ContentSearchRequest, db: Session = Depends
 
 
 @router.patch("/{content_id}", response_model=ContentOut)
-def update_content(content_id: int, payload: ContentCreate, db: Session = Depends(get_db)):
-    row = db.query(SavedContent).filter(SavedContent.id == content_id).first()
+def update_content(
+    content_id: int,
+    payload: ContentCreate,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    row = (
+        db.query(SavedContent)
+        .filter(SavedContent.id == content_id, owner_filter(SavedContent.user_id, owner_id))
+        .first()
+    )
     if not row:
         raise HTTPException(status_code=404, detail="Content not found.")
     if payload.intention_id is not None:
-        intent = db.query(Intention).filter(Intention.id == payload.intention_id).first()
+        intent = (
+            db.query(Intention)
+            .filter(Intention.id == payload.intention_id, owner_filter(Intention.user_id, owner_id))
+            .first()
+        )
         if not intent:
             raise HTTPException(status_code=404, detail="Linked intention not found.")
 
@@ -255,8 +288,16 @@ def update_content(content_id: int, payload: ContentCreate, db: Session = Depend
 
 
 @router.delete("/{content_id}")
-def delete_content(content_id: int, db: Session = Depends(get_db)):
-    row = db.query(SavedContent).filter(SavedContent.id == content_id).first()
+def delete_content(
+    content_id: int,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    row = (
+        db.query(SavedContent)
+        .filter(SavedContent.id == content_id, owner_filter(SavedContent.user_id, owner_id))
+        .first()
+    )
     if not row:
         raise HTTPException(status_code=404, detail="Content not found.")
     db.delete(row)

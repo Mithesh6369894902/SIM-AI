@@ -2,6 +2,7 @@
 
 from fastapi import HTTPException
 
+from app.config import settings
 from app.providers.base_provider import BaseLLMProvider
 from app.providers.gemini_provider import GeminiProvider
 from app.providers.ollama_provider import OllamaProvider
@@ -48,5 +49,11 @@ def authorize_and_select_provider(
                 detail="Explicit cloud processing consent is required before sending messages to Google Gemini.",
             )
         return GeminiProvider()
+
+    if not settings.effective_ollama_enabled:
+        raise HTTPException(
+            status_code=400,
+            detail="Local AI is available in the desktop/local setup.",
+        )
 
     return OllamaProvider(base_url=ollama_base_url, default_model=ollama_model)

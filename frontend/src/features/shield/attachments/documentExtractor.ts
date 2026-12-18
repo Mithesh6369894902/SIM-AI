@@ -16,7 +16,40 @@ export interface ExtractedAttachmentItem {
   isDuplicate: boolean;
 }
 
+function isOnDeviceOnlyMode(): boolean {
+  return Boolean(API_ORIGIN) || (typeof navigator !== "undefined" && !navigator.onLine);
+}
+
 export async function stripImageMetadataOnDemand(file: File): Promise<string | null> {
+  if (isOnDeviceOnlyMode()) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = img.naturalWidth;
+          canvas.height = img.naturalHeight;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(img, 0, 0);
+            resolve(canvas.toDataURL("image/png"));
+          } else {
+            resolve(null);
+          }
+        } catch {
+          resolve(null);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  }
   const token = await getShieldToken();
   const fd = new FormData();
   fd.append("file", file);
@@ -61,6 +94,11 @@ export async function extractAttachmentContent(
   }
 
   if (att.kind === "pdf") {
+    if (isOnDeviceOnlyMode()) {
+      throw new Error(
+        "Binary PDF extraction requires the local desktop backend so files never leave your device. Paste text or upload screenshots for on-device OCR."
+      );
+    }
     onStage?.("Extracting PDF text locally...");
     const token = await getShieldToken(signal);
     const fd = new FormData();
@@ -104,28 +142,32 @@ export async function extractAttachmentContent(
   }
 
   // Image: inspect metadata categories only (strip only on explicit user download request)
-  onStage?.("Checking image metadata...");
-  const token = await getShieldToken(signal);
-  const fd = new FormData();
-  fd.append("file", att.file);
-  fd.append("strip_metadata", "false");
   let metadataWarnings: string[] = [];
-  try {
-    const metaRes = await fetch(`${API_ORIGIN}/api/shield/inspect-image`, {
-      method: "POST",
-      cache: "no-store",
-      headers: { "X-Shield": token },
-      body: fd,
-      signal,
-    });
-    if (metaRes.ok) {
-      const m = (await metaRes.json()) as {
-        metadata_warnings: string[];
-      };
-      metadataWarnings = m.metadata_warnings || [];
+  if (!isOnDeviceOnlyMode()) {
+    onStage?.("Checking image metadata...");
+    const token = await getShieldToken(signal);
+    const fd = new FormData();
+    fd.append("file", att.file);
+    fd.append("strip_metadata", "false");
+    try {
+      const metaRes = await fetch(`${API_ORIGIN}/api/shield/inspect-image`, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "X-Shield": token },
+        body: fd,
+        signal,
+      });
+      if (metaRes.ok) {
+        const m = (await metaRes.json()) as {
+          metadata_warnings: string[];
+        };
+        metadataWarnings = m.metadata_warnings || [];
+      }
+    } catch (err) {
+      if ((err as Error).name === "AbortError") throw err;
     }
-  } catch (err) {
-    if ((err as Error).name === "AbortError") throw err;
+  } else {
+    metadataWarnings = ["On-device mode: image stays in browser memory; use Strip Metadata to re-encode cleanly."];
   }
 
   onStage?.("Extracting text from screenshot (offline OCR)...");

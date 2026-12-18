@@ -19,6 +19,7 @@ const API_BASE = `${API_ORIGIN}/api`;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(init?.headers || {}),
@@ -38,7 +39,54 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface AuthUser {
+  id: number;
+  email: string;
+  display_name: string;
+  daily_cloud_requests: number;
+  daily_cloud_limit: number;
+  created_at: string | null;
+}
+
+export interface AuthStatus {
+  authenticated: boolean;
+  require_auth: boolean;
+  runtime_mode: string;
+  user: AuthUser | null;
+}
+
 export const api = {
+  getAuthMe: () => request<AuthStatus>("/auth/me"),
+  register: (email: string, password: string, display_name = "") =>
+    request<{ user: AuthUser }>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, password, display_name }),
+    }),
+  login: (email: string, password: string) =>
+    request<{ user: AuthUser }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  logout: () => request<{ logged_out: boolean }>("/auth/logout", { method: "POST" }),
+  logoutAll: () => request<{ logged_out_all: boolean }>("/auth/logout-all", { method: "POST" }),
+  forgotPassword: (email: string) =>
+    request<{ message: string }>("/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  resetPassword: (token: string, new_password: string) =>
+    request<{ reset: boolean }>("/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password }),
+    }),
+  updateProfile: (display_name: string) =>
+    request<{ user: AuthUser }>("/auth/me", {
+      method: "PATCH",
+      body: JSON.stringify({ display_name }),
+    }),
+  deleteAccount: () => request<{ deleted: boolean }>("/auth/me", { method: "DELETE" }),
+  exportUserData: () => request<Record<string, unknown>>("/auth/export"),
+
   getHealth: () => request<HealthStatus>("/health"),
   getCapabilities: () => request<Capability[]>("/capabilities"),
   getDashboard: () => request<DashboardStats>("/dashboard"),
@@ -212,6 +260,7 @@ export async function streamChat(
 ): Promise<void> {
   const res = await fetch(`${API_BASE}/chat/stream`, {
     method: "POST",
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal,

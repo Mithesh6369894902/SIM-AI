@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.database import Base, engine, run_safe_migrations
-from app.routers import analytics, chat, content, health, intentions, settings as settings_router, shield
+from app.routers import analytics, auth, chat, content, health, intentions, settings as settings_router, shield
 
 
 @asynccontextmanager
@@ -26,10 +26,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=False,
+    allow_origins=settings.effective_cors_origins,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "X-Shield"],
+    allow_headers=["Content-Type", "X-Shield", "Authorization"],
 )
 
 
@@ -52,6 +52,7 @@ async def add_security_headers(request: Request, call_next):
 
 
 app.include_router(health.router)
+app.include_router(auth.router)
 app.include_router(chat.router)
 app.include_router(content.router)
 app.include_router(intentions.router)

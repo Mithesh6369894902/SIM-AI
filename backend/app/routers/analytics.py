@@ -2,11 +2,12 @@ import json
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.auth import get_active_owner_id, owner_filter
 from app.capabilities import CAPABILITIES
 from app.database import get_db
 from app.demo_data import clear_demo_dataset, load_demo_dataset
 from app.engines.graph_builder import build_knowledge_graph
-from app.models import Intention, KnowledgeDeltaRecord, Message, Requirement, SavedContent
+from app.models import Conversation, Intention, KnowledgeDeltaRecord, Message, Requirement, SavedContent
 from app.schemas import CapabilityOut, DashboardStats, KnowledgeGraphOut
 
 router = APIRouter(prefix="/api", tags=["analytics"])
@@ -27,12 +28,29 @@ def list_capabilities():
 
 
 @router.get("/dashboard", response_model=DashboardStats)
-def get_dashboard_stats(db: Session = Depends(get_db)):
-    contents = db.query(SavedContent).all()
-    intentions = db.query(Intention).all()
-    requirements = db.query(Requirement).all()
-    deltas = db.query(KnowledgeDeltaRecord).all()
-    messages = db.query(Message).filter(Message.role == "assistant").all()
+def get_dashboard_stats(
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    contents = db.query(SavedContent).filter(owner_filter(SavedContent.user_id, owner_id)).all()
+    intentions = db.query(Intention).filter(owner_filter(Intention.user_id, owner_id)).all()
+    int_ids = [i.id for i in intentions]
+    requirements = (
+        db.query(Requirement).filter(Requirement.intention_id.in_(int_ids)).all() if int_ids else []
+    )
+    deltas = (
+        db.query(KnowledgeDeltaRecord).filter(owner_filter(KnowledgeDeltaRecord.user_id, owner_id)).all()
+    )
+    conv_ids = [
+        c.id for c in db.query(Conversation.id).filter(owner_filter(Conversation.user_id, owner_id)).all()
+    ]
+    messages = (
+        db.query(Message)
+        .filter(Message.role == "assistant", Message.conversation_id.in_(conv_ids))
+        .all()
+        if conv_ids
+        else []
+    )
 
     completed_statuses = {
         "completed_with_user_confirmation",
@@ -101,8 +119,11 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
 
 
 @router.get("/knowledge-graph", response_model=KnowledgeGraphOut)
-def get_knowledge_graph(db: Session = Depends(get_db)):
-    data = build_knowledge_graph(db)
+def get_knowledge_graph(
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    data = build_knowledge_graph(db, owner_id=owner_id)
     return KnowledgeGraphOut(**data)
 
 

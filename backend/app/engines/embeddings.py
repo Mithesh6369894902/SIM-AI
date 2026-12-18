@@ -3,9 +3,16 @@
 import hashlib
 import json
 import logging
+import math
 import re
 from typing import Sequence
-import numpy as np
+
+try:
+    import numpy as np  # type: ignore
+    HAS_NUMPY = True
+except Exception:
+    np = None
+    HAS_NUMPY = False
 
 from app.config import settings
 
@@ -59,7 +66,8 @@ class EmbeddingEngine:
     @property
     def backend_name(self) -> str:
         self._ensure_model()
-        return f"{self._backend_name}+{'faiss' if HAS_FAISS else 'numpy'}"
+        vec_backend = "faiss" if (HAS_FAISS and HAS_NUMPY) else ("numpy" if HAS_NUMPY else "python-cosine")
+        return f"{self._backend_name}+{vec_backend}"
 
     def embed_text(self, text: str) -> list[float]:
         self._ensure_model()
@@ -75,10 +83,10 @@ class EmbeddingEngine:
 
     def _hash_embed(self, text: str) -> list[float]:
         """Deterministic 384-d word & bigram feature hashing fallback with L2 normalization."""
-        vec = np.zeros(self._dim, dtype=np.float32)
+        vec = [0.0] * self._dim
         tokens = re.findall(r"[a-z0-9]+", text.lower())
         if not tokens:
-            return vec.tolist()
+            return vec
 
         features = list(tokens) + [f"{tokens[i]}_{tokens[i+1]}" for i in range(len(tokens) - 1)]
         for feat in features:
@@ -87,10 +95,10 @@ class EmbeddingEngine:
             sign = 1.0 if (digest[4] & 1) == 0 else -1.0
             vec[idx] += sign
 
-        norm = float(np.linalg.norm(vec))
+        norm = math.sqrt(sum(v * v for v in vec))
         if norm > 0:
-            vec /= norm
-        return [float(x) for x in vec.tolist()]
+            vec = [v / norm for v in vec]
+        return vec
 
     def search(
         self,
@@ -102,7 +110,8 @@ class EmbeddingEngine:
         if not items:
             return []
 
-        q_vec = np.array(self.embed_text(query), dtype=np.float32).reshape(1, -1)
+        q_list = self.embed_text(query)
+        q_dim = len(q_list)
         valid_ids: list[int] = []
         vectors: list[list[float]] = []
 
@@ -111,7 +120,7 @@ class EmbeddingEngine:
                 continue
             try:
                 parsed = json.loads(emb_json)
-                if isinstance(parsed, list) and len(parsed) == q_vec.shape[1]:
+                if isinstance(parsed, list) and len(parsed) == q_dim:
                     valid_ids.append(item_id)
                     vectors.append([float(x) for x in parsed])
             except Exception:
@@ -120,12 +129,22 @@ class EmbeddingEngine:
         if not vectors:
             return []
 
+        k = min(top_k, len(valid_ids))
+        if not HAS_NUMPY:
+            scored: list[tuple[int, float]] = []
+            for item_id, vec in zip(valid_ids, vectors):
+                v_norm = math.sqrt(sum(x * x for x in vec)) or 1.0
+                dot = sum(a * (b / v_norm) for a, b in zip(q_list, vec))
+                scored.append((item_id, round(float(dot), 4)))
+            scored.sort(key=lambda x: -x[1])
+            return scored[:k]
+
+        q_vec = np.array(q_list, dtype=np.float32).reshape(1, -1)
         mat = np.array(vectors, dtype=np.float32)
         norms = np.linalg.norm(mat, axis=1, keepdims=True)
         norms[norms == 0] = 1.0
         mat = mat / norms
 
-        k = min(top_k, len(valid_ids))
         if HAS_FAISS:
             index = faiss.IndexFlatIP(mat.shape[1])
             index.add(mat)

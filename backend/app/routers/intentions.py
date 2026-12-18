@@ -2,6 +2,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.auth import get_active_owner_id, owner_filter
 from app.database import get_db
 from app.engines.info_debt import evaluate_information_sufficiency
 from app.engines.intent_dna import compute_intention_progress, validate_intention_transition
@@ -45,14 +46,27 @@ def _to_intention_out(db: Session, intent: Intention) -> IntentionOut:
 
 
 @router.get("", response_model=list[IntentionOut])
-def list_intentions(db: Session = Depends(get_db)):
-    rows = db.query(Intention).order_by(Intention.updated_at.desc()).all()
+def list_intentions(
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(Intention)
+        .filter(owner_filter(Intention.user_id, owner_id))
+        .order_by(Intention.updated_at.desc())
+        .all()
+    )
     return [_to_intention_out(db, r) for r in rows]
 
 
 @router.post("", response_model=IntentionOut)
-def create_intention(payload: IntentionCreate, db: Session = Depends(get_db)):
+def create_intention(
+    payload: IntentionCreate,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
     intent = Intention(
+        user_id=owner_id,
         title=payload.title.strip(),
         goal=payload.goal.strip(),
         constraints_json=json.dumps(payload.constraints),
@@ -82,16 +96,33 @@ def create_intention(payload: IntentionCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/{intention_id}", response_model=IntentionOut)
-def get_intention(intention_id: int, db: Session = Depends(get_db)):
-    intent = db.query(Intention).filter(Intention.id == intention_id).first()
+def get_intention(
+    intention_id: int,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    intent = (
+        db.query(Intention)
+        .filter(Intention.id == intention_id, owner_filter(Intention.user_id, owner_id))
+        .first()
+    )
     if not intent:
         raise HTTPException(status_code=404, detail="Intention not found.")
     return _to_intention_out(db, intent)
 
 
 @router.patch("/{intention_id}", response_model=IntentionOut)
-def update_intention(intention_id: int, payload: IntentionUpdate, db: Session = Depends(get_db)):
-    intent = db.query(Intention).filter(Intention.id == intention_id).first()
+def update_intention(
+    intention_id: int,
+    payload: IntentionUpdate,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    intent = (
+        db.query(Intention)
+        .filter(Intention.id == intention_id, owner_filter(Intention.user_id, owner_id))
+        .first()
+    )
     if not intent:
         raise HTTPException(status_code=404, detail="Intention not found.")
 
@@ -125,9 +156,16 @@ def update_intention(intention_id: int, payload: IntentionUpdate, db: Session = 
 
 @router.post("/{intention_id}/confirm-outcome", response_model=IntentionOut)
 def confirm_outcome(
-    intention_id: int, payload: OutcomeConfirmRequest, db: Session = Depends(get_db)
+    intention_id: int,
+    payload: OutcomeConfirmRequest,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
 ):
-    intent = db.query(Intention).filter(Intention.id == intention_id).first()
+    intent = (
+        db.query(Intention)
+        .filter(Intention.id == intention_id, owner_filter(Intention.user_id, owner_id))
+        .first()
+    )
     if not intent:
         raise HTTPException(status_code=404, detail="Intention not found.")
 
@@ -157,9 +195,16 @@ def confirm_outcome(
 
 @router.post("/{intention_id}/requirements", response_model=RequirementOut)
 def add_requirement(
-    intention_id: int, payload: RequirementCreate, db: Session = Depends(get_db)
+    intention_id: int,
+    payload: RequirementCreate,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
 ):
-    intent = db.query(Intention).filter(Intention.id == intention_id).first()
+    intent = (
+        db.query(Intention)
+        .filter(Intention.id == intention_id, owner_filter(Intention.user_id, owner_id))
+        .first()
+    )
     if not intent:
         raise HTTPException(status_code=404, detail="Intention not found.")
 
@@ -179,8 +224,19 @@ def add_requirement(
 
 @router.patch("/{intention_id}/requirements/{req_id}", response_model=RequirementOut)
 def update_requirement(
-    intention_id: int, req_id: int, payload: RequirementUpdate, db: Session = Depends(get_db)
+    intention_id: int,
+    req_id: int,
+    payload: RequirementUpdate,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
 ):
+    intent = (
+        db.query(Intention)
+        .filter(Intention.id == intention_id, owner_filter(Intention.user_id, owner_id))
+        .first()
+    )
+    if not intent:
+        raise HTTPException(status_code=404, detail="Intention not found.")
     req = (
         db.query(Requirement)
         .filter(Requirement.id == req_id, Requirement.intention_id == intention_id)
@@ -208,8 +264,16 @@ def update_requirement(
 
 
 @router.delete("/{intention_id}")
-def delete_intention(intention_id: int, db: Session = Depends(get_db)):
-    intent = db.query(Intention).filter(Intention.id == intention_id).first()
+def delete_intention(
+    intention_id: int,
+    owner_id: int | None = Depends(get_active_owner_id),
+    db: Session = Depends(get_db),
+):
+    intent = (
+        db.query(Intention)
+        .filter(Intention.id == intention_id, owner_filter(Intention.user_id, owner_id))
+        .first()
+    )
     if not intent:
         raise HTTPException(status_code=404, detail="Intention not found.")
     db.delete(intent)

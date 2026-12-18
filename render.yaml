@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: sim-ai-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: SIM_RUNTIME_MODE
+        value: cloud
+      - key: SIM_CLOUD_ENABLED
+        value: "true"
+      - key: SIM_DEFAULT_PROVIDER
+        value: cloud
+      - key: OLLAMA_ENABLED
+        value: "false"
+      - key: SHIELD_LOCAL_ONLY
+        value: "true"
+      - key: SHIELD_CLOUD_ENABLED
+        value: "false"
+      - key: GEMINI_MODEL
+        value: gemini-3.1-flash-lite
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_ORIGIN
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: AUTH_SECRET_KEY
+        generateValue: true

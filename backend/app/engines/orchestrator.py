@@ -4,6 +4,7 @@ import json
 from typing import Any
 from sqlalchemy.orm import Session
 
+from app.auth import owner_filter
 from app.capabilities import CapabilitySpec, detect_capability
 from app.engines.embeddings import embedding_engine
 from app.engines.info_debt import (
@@ -26,12 +27,15 @@ Never force users into goal tracking.
 Never automatically save personal objectives.
 
 Respond naturally to the user's current message.
+Give concise answers for simple questions and structured, thorough explanations for complex requests.
+Understand English, Tamil, and Tanglish naturally.
 Adapt your communication style, language, level of detail and reasoning to the user's requirements.
 Handle open-ended questions and unfamiliar situations using contextual understanding.
 If the user changes the subject, follow the new subject naturally.
-Use previous conversation context only when relevant.
+Use previous conversation context only when relevant, and never repeat boilerplate introductions.
 Do not introduce unrelated memories or goals.
-Ask clarification only when genuinely necessary.
+Never invent saved content, user details, social media links, or claims of direct account access.
+State uncertainty honestly when information is missing, and ask clarification only when genuinely necessary.
 Do not fabricate personal information, activities, progress, achievements or saved content.
 Do not claim access to social media accounts, messages or browsing history that you cannot access.
 Keep simple conversations simple.
@@ -66,12 +70,13 @@ def build_reasoning_context(
     manual_capability_id: str | None = None,
     intention_id: int | None = None,
     top_k_memory: int = 5,
+    owner_id: int | None = None,
 ) -> dict[str, Any]:
     """Assemble adaptive context, retrieving saved content and user goals only when relevant."""
     capability: CapabilitySpec = detect_capability(user_query, manual_capability_id)
 
     # 1. Semantic Episodic Memory retrieval (only meaningful matches)
-    all_contents = db.query(SavedContent).all()
+    all_contents = db.query(SavedContent).filter(owner_filter(SavedContent.user_id, owner_id)).all()
     retrieved_items: list[tuple[SavedContent, float]] = []
     if all_contents:
         items_for_search = [(c.id, c.embedding_json) for c in all_contents]
@@ -95,7 +100,7 @@ def build_reasoning_context(
     # 2. Dynamic Goal Retrieval (only when user explicitly references goals/intentions)
     intention_summaries: list[dict[str, Any]] = []
     if _should_retrieve_goals(user_query, intention_id):
-        intentions_query = db.query(Intention)
+        intentions_query = db.query(Intention).filter(owner_filter(Intention.user_id, owner_id))
         if intention_id is not None:
             intentions = intentions_query.filter(Intention.id == intention_id).all()
         else:

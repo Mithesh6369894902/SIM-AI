@@ -6,10 +6,23 @@ import type {
   ShieldStatus,
 } from "../types/shield";
 import { API_ORIGIN } from "../../../config/env";
+import {
+  analyzeLocallyInBrowser,
+  explainLocallyInBrowser,
+  getBrowserShieldStatus,
+} from "./browserShieldEngine";
 
 const SHIELD_BASE = `${API_ORIGIN}/api/shield`;
 
+function shouldUseBrowserShield(): boolean {
+  // In Cloud Mode (remote API_ORIGIN) or Offline Mode, Shield MUST stay 100% on-device.
+  return Boolean(API_ORIGIN) || (typeof navigator !== "undefined" && !navigator.onLine);
+}
+
 export async function fetchShieldStatus(signal?: AbortSignal): Promise<ShieldStatus> {
+  if (shouldUseBrowserShield()) {
+    return getBrowserShieldStatus();
+  }
   const res = await fetch(`${SHIELD_BASE}/status`, {
     method: "GET",
     cache: "no-store",
@@ -38,6 +51,9 @@ export async function analyzePrivately(
   text: string,
   signal?: AbortSignal
 ): Promise<ShieldAnalyzeResult> {
+  if (shouldUseBrowserShield()) {
+    return analyzeLocallyInBrowser(text);
+  }
   const token = await fetchShieldToken(signal);
   const res = await fetch(`${SHIELD_BASE}/analyze`, {
     method: "POST",
@@ -69,6 +85,9 @@ export async function explainAssessmentPrivately(
   action: ShieldExplainAction,
   signal?: AbortSignal
 ): Promise<ShieldExplainResult> {
+  if (shouldUseBrowserShield()) {
+    return explainLocallyInBrowser(assessment, language, action);
+  }
   const token = await fetchShieldToken(signal);
   // Strict allowlist payload: never send raw or masked conversation text
   const allowlistPayload = {

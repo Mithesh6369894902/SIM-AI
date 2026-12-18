@@ -4,15 +4,19 @@ import json
 import networkx as nx
 from sqlalchemy.orm import Session
 
+from app.auth import owner_filter
 from app.models import Intention, Requirement, SavedContent
 
 
-def build_knowledge_graph(db: Session) -> dict:
+def build_knowledge_graph(db: Session, owner_id: int | None = None) -> dict:
     G = nx.Graph()
 
-    intentions = db.query(Intention).all()
-    contents = db.query(SavedContent).all()
-    requirements = db.query(Requirement).all()
+    intentions = db.query(Intention).filter(owner_filter(Intention.user_id, owner_id)).all()
+    contents = db.query(SavedContent).filter(owner_filter(SavedContent.user_id, owner_id)).all()
+    int_ids = [i.id for i in intentions]
+    requirements = (
+        db.query(Requirement).filter(Requirement.intention_id.in_(int_ids)).all() if int_ids else []
+    )
 
     nodes: list[dict] = []
     edges: list[dict] = []

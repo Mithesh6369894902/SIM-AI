@@ -33,6 +33,8 @@ class HealthResponse(BaseModel):
     ollama_model: str
     available_models: list[str] = Field(default_factory=list)
     embedding_backend: str
+    runtime_mode: str = "local"
+    require_auth: bool = False
 
 
 class ConversationCreate(BaseModel):
