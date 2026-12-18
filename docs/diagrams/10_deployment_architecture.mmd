@@ -1,0 +1,13 @@
+flowchart TD
+    Laptop["HP Laptop 15s-eq2144au (Windows 11, 8 GB RAM, Ryzen 5 5500U)"]
+    subgraph Localhost["127.0.0.1 Loopback Only"]
+        FastAPI["Uvicorn + FastAPI (127.0.0.1:8000)"]
+        SPA["Built React SPA (frontend/dist) + Local OCR (/ocr/*)"]
+        SQLite[("SQLite WAL + FAISS")]
+        Ollama["Ollama Service (127.0.0.1:11434, qwen2.5:3b)"]
+    end
+    Cloud["Google Gemini API (HTTPS, Standard Consented Chat Only)"]
+    FastAPI --- SPA
+    FastAPI --- SQLite
+    FastAPI --- Ollama
+    FastAPI -. "google-genai SDK" .-> Cloud

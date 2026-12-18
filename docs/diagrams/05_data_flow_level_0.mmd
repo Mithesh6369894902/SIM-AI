@@ -1,0 +1,8 @@
+flowchart LR
+    U["User"] -- "Prompts, Bookmarks, Intentions" --> SIM["SIM AI System"]
+    SIM -- "Streamed Advice, Memory, Graphs" --> U
+    U -- "Sensitive Messages / Screenshots" --> Shield["SIM Shield (Isolated)"]
+    Shield -- "Masked Assessment & Guidance (Ephemeral)" --> U
+    SIM <-- "Consented Cloud Queries Only" --> G["Google Gemini API"]
+    SIM <-- "Local Inference" --> O["Local Ollama"]
+    Shield <-- "Allowlisted Metadata Only" --> O

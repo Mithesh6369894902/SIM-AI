@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant U as User
+    participant UI as React Shield UI
+    participant API as Shield FastAPI Router
+    participant Safe as 4 Deterministic Engines
+    participant Allow as Strict Allowlist
+    participant OL as Local Ollama
+    U->>UI: Submit message or OCR text
+    UI->>API: GET /api/shield/token
+    API-->>UI: Short-lived X-Shield token
+    UI->>API: POST /api/shield/analyze
+    API->>Safe: Mask PII + Run 4 Engines
+    Safe-->>UI: Deterministic Assessment + Guidance
+    U->>UI: Click Explain with SIM AI
+    UI->>API: POST /api/shield/explain (No raw text)
+    API->>Allow: Validate enumerated metadata
+    Allow->>OL: qwen2.5:3b (keep_alive=0)
+    OL-->>UI: Validated explanation (or deterministic fallback)

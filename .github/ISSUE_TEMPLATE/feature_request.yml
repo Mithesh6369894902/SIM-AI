@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose an improvement or new capability for SIM AI
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Need
+      description: What real-world user problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the expected behavior while preserving SIM Shield privacy isolation.
+    validations:
+      required: true

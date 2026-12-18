@@ -1,0 +1,9 @@
+flowchart TD
+    Text["Minimized Conversation Lines"] --> Parse["conversation_parser.py & context_engine.py"]
+    Parse --> M["MindGuard (Coercion / Refusal Pressure)"]
+    Parse --> T["ThreatGuard (Blackmail / Immediate Danger)"]
+    Parse --> P["PrivacyGuard (Cumulative Exposure)"]
+    Parse --> F["FraudGuard (Fake Internship / OTP Scams)"]
+    M & T & P & F --> Esc["escalation_engine.py"]
+    Esc --> Level["assessment_engine.py (5 Qualitative Levels)"]
+    Level --> Guide["safety_guidance.py (Approved Offline Templates)"]

@@ -1,0 +1,266 @@
+import type {
+  AppSettings,
+  Capability,
+  ContentSearchHit,
+  Conversation,
+  ConversationDetail,
+  DashboardStats,
+  HealthStatus,
+  Intention,
+  KnowledgeGraphData,
+  ProviderId,
+  ProviderStatus,
+  ProviderTestResult,
+  SavedContent,
+} from "../types";
+import { API_ORIGIN } from "../config/env";
+
+const API_BASE = `${API_ORIGIN}/api`;
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(init?.headers || {}),
+    },
+    ...init,
+  });
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const err = await res.json();
+      detail = err.detail || detail;
+    } catch {
+      // ignore json parse error
+    }
+    throw new Error(detail);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  getHealth: () => request<HealthStatus>("/health"),
+  getCapabilities: () => request<Capability[]>("/capabilities"),
+  getDashboard: () => request<DashboardStats>("/dashboard"),
+  getKnowledgeGraph: () => request<KnowledgeGraphData>("/knowledge-graph"),
+  loadDemo: () => request<Record<string, number>>("/demo/load", { method: "POST" }),
+  clearDemo: () => request<Record<string, number>>("/demo/clear", { method: "POST" }),
+
+  listConversations: (q?: string) =>
+    request<Conversation[]>(`/conversations${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  createConversation: (title = "New Conversation") =>
+    request<Conversation>("/conversations", {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    }),
+  getConversation: (id: number) => request<ConversationDetail>(`/conversations/${id}`),
+  renameConversation: (id: number, title: string) =>
+    request<Conversation>(`/conversations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+  pinConversation: (id: number, is_pinned: boolean) =>
+    request<Conversation>(`/conversations/${id}/pin`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_pinned }),
+    }),
+  editMessage: (convId: number, msgId: number, content: string) =>
+    request<ConversationDetail>(`/conversations/${convId}/messages/${msgId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ content }),
+    }),
+  deleteConversation: (id: number) =>
+    request<{ deleted: boolean }>(`/conversations/${id}`, { method: "DELETE" }),
+
+  listContent: () => request<SavedContent[]>("/content"),
+  createContent: (payload: {
+    title: string;
+    text: string;
+    source_url?: string;
+    platform: string;
+    user_purpose?: string;
+    intention_id?: number | null;
+  }) =>
+    request<{
+      content: SavedContent;
+      knowledge_delta: Record<string, string[]>;
+      detected_debts: { category: string; description: string }[];
+    }>("/content", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateContent: (
+    id: number,
+    payload: {
+      title: string;
+      text: string;
+      source_url?: string;
+      platform: string;
+      user_purpose?: string;
+      intention_id?: number | null;
+    }
+  ) =>
+    request<SavedContent>(`/content/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  uploadContent: (formData: FormData) =>
+    request<{
+      content: SavedContent;
+      knowledge_delta: Record<string, string[]>;
+      detected_debts: { category: string; description: string }[];
+    }>("/content/upload", {
+      method: "POST",
+      body: formData,
+    }),
+  searchContent: (query: string, top_k = 5) =>
+    request<ContentSearchHit[]>("/content/search", {
+      method: "POST",
+      body: JSON.stringify({ query, top_k }),
+    }),
+  deleteContent: (id: number) =>
+    request<{ deleted: boolean }>(`/content/${id}`, { method: "DELETE" }),
+
+  listIntentions: () => request<Intention[]>("/intentions"),
+  createIntention: (payload: {
+    title: string;
+    goal: string;
+    constraints: string[];
+    initial_requirements: { description: string; category: string }[];
+  }) =>
+    request<Intention>("/intentions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateIntention: (
+    id: number,
+    payload: Partial<{
+      title: string;
+      goal: string;
+      constraints: string[];
+      status: string;
+      progress: number;
+      completion_evidence: string;
+    }>
+  ) =>
+    request<Intention>(`/intentions/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  confirmOutcome: (id: number, payload: { confirmed_by_user: boolean; completion_evidence?: string }) =>
+    request<Intention>(`/intentions/${id}/confirm-outcome`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  addRequirement: (id: number, payload: { description: string; category: string }) =>
+    request(`/intentions/${id}/requirements`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateRequirement: (intentionId: number, reqId: number, status: "unresolved" | "resolved") =>
+    request(`/intentions/${intentionId}/requirements/${reqId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+  deleteIntention: (id: number) =>
+    request<{ deleted: boolean }>(`/intentions/${id}`, { method: "DELETE" }),
+
+  getSettings: () => request<AppSettings>("/settings"),
+  updateSettings: (payload: AppSettings) =>
+    request<AppSettings>("/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  getProviderStatus: () => request<ProviderStatus>("/settings/providers"),
+  testProviderConnection: (provider: ProviderId) =>
+    request<ProviderTestResult>("/settings/providers/test", {
+      method: "POST",
+      body: JSON.stringify({ provider }),
+    }),
+};
+
+export interface StreamCallbacks {
+  onStage?: (stage: string) => void;
+  onMeta?: (meta: {
+    conversation_id: number;
+    provider?: ProviderId;
+    capability_id: string;
+    capability_name: string;
+    retrieved_content_ids: number[];
+    follow_up_questions: string[];
+  }) => void;
+  onToken?: (token: string) => void;
+  onDone?: () => void;
+  onError?: (error: string, meta?: { fallback_available?: boolean; error_code?: string }) => void;
+}
+
+export async function streamChat(
+  payload: {
+    conversation_id: number | null;
+    message: string;
+    capability_id?: string | null;
+    intention_id?: number | null;
+    model?: string;
+    temperature?: number;
+    top_k_memory?: number;
+    provider?: ProviderId;
+    cloud_consent?: boolean;
+    include_local_memory?: boolean;
+  },
+  callbacks: StreamCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const res = await fetch(`${API_BASE}/chat/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok || !res.body) {
+    let detail = `Streaming failed (${res.status})`;
+    try {
+      const err = await res.json();
+      if (err?.detail) detail = String(err.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+
+    const lines = buffer.split("\n\n");
+    buffer = lines.pop() || "";
+
+    for (const block of lines) {
+      const dataLine = block
+        .split("\n")
+        .find((l) => l.startsWith("data: "));
+      if (!dataLine) continue;
+      const jsonStr = dataLine.slice(6).trim();
+      if (!jsonStr) continue;
+      try {
+        const evt = JSON.parse(jsonStr);
+        if (evt.type === "stage") callbacks.onStage?.(evt.stage || "");
+        else if (evt.type === "meta") callbacks.onMeta?.(evt);
+        else if (evt.type === "token") callbacks.onToken?.(evt.content || "");
+        else if (evt.type === "error")
+          callbacks.onError?.(evt.error || "Unknown error", {
+            fallback_available: Boolean(evt.fallback_available),
+            error_code: evt.error_code,
+          });
+        else if (evt.type === "done") callbacks.onDone?.();
+      } catch {
+        // ignore partial json
+      }
+    }
+  }
+}

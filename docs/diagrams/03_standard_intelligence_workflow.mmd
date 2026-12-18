@@ -1,0 +1,8 @@
+flowchart TD
+    Q["User Query / Saved Post"] --> Cap["15-Capability Router (detect_capability)"]
+    Cap --> Sem["MiniLM-L6-v2 + FAISS Retrieval"]
+    Sem --> Delta["Knowledge Delta (New vs Repeated vs Conflicting)"]
+    Delta --> Debt["Information Debt (Missing Steps / Unanswered)"]
+    Debt --> DNA["Intent DNA & Outcome Closure"]
+    DNA --> LLM["Selected Provider (Ollama or Consented Gemini)"]
+    LLM --> SSE["SSE Stream to ChatPage"]

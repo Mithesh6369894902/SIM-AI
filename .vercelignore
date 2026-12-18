@@ -1,0 +1,13 @@
+# Exclude backend runtime, virtualenvs, local databases, and release archives from Vercel uploads
+backend/venv/
+backend/data/
+backend/.env
+backend/__pycache__/
+backend/.pytest_cache/
+frontend/node_modules/
+release/
+docs/
+*.db
+*.db-wal
+*.db-shm
+*.log

@@ -1,0 +1,11 @@
+flowchart TD
+    U["User"] --> P1["1.0 Mode & Auth Router"]
+    P1 -- "Standard" --> P2["2.0 Semantic Memory & Intent Engine"]
+    P2 <--> D1[("SQLite + FAISS")]
+    P2 --> P3["3.0 Hybrid LLM Router"]
+    P3 <--> O["Local Ollama"]
+    P3 -. "Cloud Consent" .-> G["Gemini API"]
+    P1 -- "Shield" --> P4["4.0 Ephemeral PII & 4-Engine Safety"]
+    P4 --> P5["5.0 Allowlist Local Explainer"]
+    P5 <--> O
+    P4 --> Cleanup["6.0 120s Expiry & Memory Clear"]

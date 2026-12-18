@@ -1,0 +1,9 @@
+flowchart LR
+    Req["ChatRequest (provider: local | cloud)"] --> Auth{"provider_router.py"}
+    Auth -- "context_mode == shield" --> Block["403 Forbidden if cloud"]
+    Auth -- "provider == local" --> Ollama["OllamaProvider (qwen2.5:3b)"]
+    Auth -- "provider == cloud" --> Check{"SIM_CLOUD_ENABLED & Key & Consent?"}
+    Check -- "No" --> Deny["400/403 Fail Closed"]
+    Check -- "Yes" --> Ctx["_build_cloud_safe_context (No Local Memory)"]
+    Ctx --> Gemini["GeminiProvider (gemini-3.1-flash-lite)"]
+    Gemini -- "Timeout/Error" --> Fallback["SSE fallback_available=true -> User Retry Local"]

@@ -1,0 +1,9 @@
+flowchart TD
+    Start["Incoming Chat Request"] --> Mode{"Mode?"}
+    Mode -- "Shield" --> LocalOnly["OllamaProvider Only (Cloud = 403)"]
+    Mode -- "Standard Intelligence" --> Choice{"User Selected Provider?"}
+    Choice -- "SIM Local" --> OL["OllamaProvider (qwen2.5:3b + Local Memory)"]
+    Choice -- "SIM Cloud" --> Gate{"SIM_CLOUD_ENABLED & Key & Consent?"}
+    Gate -- "No" --> Err["400 / 403 Fail Closed"]
+    Gate -- "Yes" --> Gem["GeminiProvider (gemini-3.1-flash-lite, Cloud-Safe Context)"]
+    Gem -- "Error / Timeout" --> Retry["Offer Explicit 'Retry with SIM Local'"]

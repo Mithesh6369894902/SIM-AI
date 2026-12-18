@@ -1,0 +1,23 @@
+flowchart TD
+    User["User Browser (React + TypeScript SPA)"]
+    subgraph StdMode["MODE A: SIM Intelligence (Persistent)"]
+        StdUI["Chat, Memory, Intentions, Graph, Dashboard"]
+        StdAPI["FastAPI Standard Routers (/api/chat, /api/content, /api/intentions)"]
+        Engines["Intent DNA, Knowledge Delta, Info Debt, Outcome Closure"]
+        Embed["MiniLM-L6-v2 + FAISS + NetworkX"]
+        DB[("SQLite (intentra.db)")]
+    end
+    subgraph ShieldMode["MODE B: SIM Shield (Ephemeral, Local-Only)"]
+        ShieldUI["Isolated ShieldWorkspace + Offline Tesseract.js OCR"]
+        ShieldAPI["Shield Router (/api/shield/*) + CSRF/Origin/No-Store"]
+        ShieldEngines["PII Masker + MindGuard, ThreatGuard, PrivacyGuard, FraudGuard"]
+        Allowlist["Strict Enumerated Allowlist"]
+    end
+    subgraph Providers["Hybrid LLM Providers"]
+        Ollama["Local Ollama (qwen2.5:3b)"]
+        Gemini["Google Gemini API (gemini-3.1-flash-lite, Consent Required)"]
+    end
+    User --> StdUI --> StdAPI --> Engines --> Embed --> DB
+    StdAPI --> Ollama
+    StdAPI -. "Consented Standard Chat Only" .-> Gemini
+    User --> ShieldUI --> ShieldAPI --> ShieldEngines --> Allowlist --> Ollama

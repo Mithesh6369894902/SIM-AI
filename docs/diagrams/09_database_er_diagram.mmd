@@ -1,0 +1,33 @@
+erDiagram
+    CONVERSATIONS ||--o{ MESSAGES : contains
+    INTENTIONS ||--o{ REQUIREMENTS : tracks
+    INTENTIONS ||--o{ SAVED_CONTENTS : links
+    CONVERSATIONS {
+        int id PK
+        string title
+        bool is_pinned
+        datetime updated_at
+    }
+    MESSAGES {
+        int id PK
+        int conversation_id FK
+        string role
+        text content
+    }
+    SAVED_CONTENTS {
+        int id PK
+        string title
+        text text
+        string platform
+        text embedding_json
+    }
+    INTENTIONS {
+        int id PK
+        string title
+        string status
+    }
+    REQUIREMENTS {
+        int id PK
+        int intention_id FK
+        bool is_resolved
+    }

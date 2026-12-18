@@ -1,0 +1,7 @@
+flowchart TD
+    Active["Active Ephemeral Shield State"] --> T1["120s Absolute Expiry Timer"]
+    Active --> T2["Clear & Exit Button"]
+    Active --> T3["Mode Switch / Unmount / pagehide"]
+    Active --> T4["Request Abort / Error"]
+    T1 & T2 & T3 & T4 --> Wipe["AbortControllers + Revoke blob: URLs + terminateOcrWorker() + Clear React State"]
+    Wipe --> Blank["Neutral Blank View (Private workspace state cleared)"]

@@ -1,0 +1,7 @@
+flowchart LR
+    File["Screenshot PNG/JPG"] --> Val["attachmentValidator.ts (5MB, 12MP, Magic Bytes)"]
+    Val --> Meta["POST /api/shield/inspect-image (Category Warnings Only)"]
+    Val --> Pre["Canvas Preprocess (1800px max, Grayscale)"]
+    Pre --> Worker["Tesseract.js Web Worker (/ocr/*.wasm, eng / eng+tam, cacheMethod=none)"]
+    Worker --> Review["ShieldExtractionReview.tsx (Editable + Accuracy Warning)"]
+    Review --> Term["terminateOcrWorker() in finally"]

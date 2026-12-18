@@ -1,0 +1,9 @@
+flowchart TD
+    Input["Text / Screenshot / WhatsApp .txt / PDF"] --> LocalPre["Browser Validation + Offline OCR / Anonymization"]
+    LocalPre --> CSRF["POST /api/shield/* (X-Shield CSRF + Host/Origin + No-Store)"]
+    CSRF --> PII["Local PII Masker ([PHONE], [EMAIL], [CREDENTIAL], [FINANCIAL_DATA])"]
+    PII --> Engines["MindGuard + ThreatGuard + PrivacyGuard + FraudGuard"]
+    Engines --> Assess["Deterministic Qualitative Assessment + Approved Guidance"]
+    Assess --> Allow["Strict Enumerated Allowlist (Zero Raw Text)"]
+    Allow --> Ollama["Local Ollama (keep_alive=0)"]
+    Assess --> Timer["120s Auto-Expiry & Clear & Exit"]

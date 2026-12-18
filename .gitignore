@@ -1,0 +1,74 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+secrets/
+*secret*
+
+# Databases & Vector Indexes
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backend/data/
+*.faiss
+*.index
+
+# User Uploads & Conversations
+uploads/
+conversations/
+*.jsonl
+
+# Logs & Temporary Files
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+audit_results*.json
+task*_results.json
+
+# Python
+backend/venv/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Node & Frontend Build
+frontend/node_modules/
+node_modules/
+frontend/dist/
+dist/
+.vite/
+
+# Local AI Models
+*.gguf
+*.bin
+*.safetensors
+models/
+.cache/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+
+# Release Archives
+release/
+.vscode/
+.idea/
+.firebridge/
+0.26.0
+
+.vercel
+.env.local
+.env.*.local
+!backend/.env.example
+!frontend/.env.example
