@@ -20,6 +20,7 @@ const API_BASE = `${API_ORIGIN}/api`;
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: "include",
+    cache: "no-store",
     headers: {
       ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...(init?.headers || {}),
@@ -261,6 +262,7 @@ export async function streamChat(
   const res = await fetch(`${API_BASE}/chat/stream`, {
     method: "POST",
     credentials: "include",
+    cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
     signal,

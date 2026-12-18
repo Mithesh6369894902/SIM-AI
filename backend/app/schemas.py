@@ -29,6 +29,7 @@ class HealthResponse(BaseModel):
     app_name: str
     version: str
     database_connected: bool
+    database_type: str = "SQLite WAL"
     ollama_connected: bool
     ollama_model: str
     available_models: list[str] = Field(default_factory=list)

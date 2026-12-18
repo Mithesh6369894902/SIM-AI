@@ -5,7 +5,7 @@ import type {
   ShieldLanguage,
   ShieldStatus,
 } from "../types/shield";
-import { API_ORIGIN } from "../../../config/env";
+import { API_ORIGIN, IS_HOSTED_DEPLOYMENT } from "../../../config/env";
 import {
   analyzeLocallyInBrowser,
   explainLocallyInBrowser,
@@ -15,8 +15,8 @@ import {
 const SHIELD_BASE = `${API_ORIGIN}/api/shield`;
 
 function shouldUseBrowserShield(): boolean {
-  // In Cloud Mode (remote API_ORIGIN) or Offline Mode, Shield MUST stay 100% on-device.
-  return Boolean(API_ORIGIN) || (typeof navigator !== "undefined" && !navigator.onLine);
+  // In hosted/cloud deployments or Offline Mode, Shield MUST stay 100% on-device.
+  return IS_HOSTED_DEPLOYMENT || (typeof navigator !== "undefined" && !navigator.onLine);
 }
 
 export async function fetchShieldStatus(signal?: AbortSignal): Promise<ShieldStatus> {

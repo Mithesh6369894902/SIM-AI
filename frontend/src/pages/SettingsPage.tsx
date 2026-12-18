@@ -6,10 +6,11 @@ import type { AppSettings, HealthStatus, ProviderStatus, ProviderTestResult } fr
 
 interface SettingsPageProps {
   health: HealthStatus | null;
+  healthStatus?: "checking" | "connected" | "disconnected" | "unavailable";
   onRefreshAll: () => void;
 }
 
-export function SettingsPage({ health, onRefreshAll }: SettingsPageProps) {
+export function SettingsPage({ health, healthStatus, onRefreshAll }: SettingsPageProps) {
   const { theme, toggleTheme } = useTheme();
   const [displayName, setDisplayName] = useState(
     () => (typeof window !== "undefined" && localStorage.getItem("sim_display_name")) || ""
@@ -254,7 +255,15 @@ export function SettingsPage({ health, onRefreshAll }: SettingsPageProps) {
         <div className="text-[var(--text-secondary)] space-y-1">
           <div>
             <strong className="text-[var(--text-primary)]">Database:</strong>{" "}
-            {health?.database_connected ? "Connected (SQLite WAL)" : "Disconnected"}
+            {healthStatus === "checking"
+              ? "Checking connection..."
+              : healthStatus === "unavailable"
+              ? "Unavailable"
+              : health?.database_connected
+              ? `Connected (${health.database_type || "Database"})`
+              : healthStatus === "disconnected" || health?.database_connected === false
+              ? "Disconnected"
+              : "Unavailable"}
           </div>
           <div>
             <strong className="text-[var(--text-primary)]">Semantic Embeddings:</strong>{" "}

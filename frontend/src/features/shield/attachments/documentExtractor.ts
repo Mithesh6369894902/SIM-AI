@@ -1,7 +1,7 @@
 import type { ValidatedAttachment } from "./attachmentValidator";
 import { runLocalOcr, type OcrLanguage } from "./localOcr";
 import { parseWhatsAppExport } from "./whatsappParser";
-import { API_ORIGIN } from "../../../config/env";
+import { API_ORIGIN, IS_HOSTED_DEPLOYMENT } from "../../../config/env";
 
 export interface ExtractedAttachmentItem {
   attachmentId: string;
@@ -17,7 +17,7 @@ export interface ExtractedAttachmentItem {
 }
 
 function isOnDeviceOnlyMode(): boolean {
-  return Boolean(API_ORIGIN) || (typeof navigator !== "undefined" && !navigator.onLine);
+  return IS_HOSTED_DEPLOYMENT || (typeof navigator !== "undefined" && !navigator.onLine);
 }
 
 export async function stripImageMetadataOnDemand(file: File): Promise<string | null> {

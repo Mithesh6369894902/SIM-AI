@@ -58,14 +58,26 @@ class VerifyEmailRequest(BaseModel):
 
 
 def _set_session_cookie(response: Response, raw_token: str) -> None:
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=raw_token,
         httponly=True,
         secure=settings.is_production,
-        samesite="none" if settings.is_production else "lax",
+        samesite="lax",
         max_age=settings.session_ttl_hours * 3600,
         path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=settings.is_production,
+        samesite="lax",
     )
 
 
@@ -115,7 +127,8 @@ def _consume_auth_token(db: Session, raw_token: str, purpose: str) -> AuthToken 
 
 
 @router.get("/me")
-def get_auth_status(request: Request, db: Session = Depends(get_db)):
+def get_auth_status(request: Request, response: Response, db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     user, _ = resolve_session_user(request, db)
     return {
         "authenticated": user is not None,
@@ -172,7 +185,7 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     if sess is not None:
         sess.revoked_at = datetime.now(timezone.utc)
         db.commit()
-    response.delete_cookie(SESSION_COOKIE_NAME, path="/")
+    _clear_session_cookie(response)
     return {"logged_out": True}
 
 
@@ -186,7 +199,7 @@ def logout_all_devices(request: Request, response: Response, db: Session = Depen
         UserSession.user_id == user.id, UserSession.revoked_at.is_(None)
     ).update({"revoked_at": now}, synchronize_session=False)
     db.commit()
-    response.delete_cookie(SESSION_COOKIE_NAME, path="/")
+    _clear_session_cookie(response)
     return {"logged_out_all": True}
 
 

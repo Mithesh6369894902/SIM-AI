@@ -12,10 +12,13 @@ export interface HealthStatus {
   app_name: string;
   version: string;
   database_connected: boolean;
+  database_type?: string;
   ollama_connected: boolean;
   ollama_model: string;
   available_models: string[];
   embedding_backend: string;
+  runtime_mode?: string;
+  require_auth?: boolean;
 }
 
 export interface Conversation {

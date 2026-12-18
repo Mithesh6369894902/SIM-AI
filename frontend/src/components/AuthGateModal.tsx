@@ -6,7 +6,8 @@ import { BrandLogo } from "./BrandLogo";
 interface AuthGateModalProps {
   open: boolean;
   required: boolean;
-  onSuccess: (user: AuthUser) => void;
+  externalError?: string | null;
+  onSuccess: (user: AuthUser) => Promise<void> | void;
   onClose?: () => void;
   onSwitchToShield?: () => void;
 }
@@ -14,6 +15,7 @@ interface AuthGateModalProps {
 export function AuthGateModal({
   open,
   required,
+  externalError,
   onSuccess,
   onClose,
   onSwitchToShield,
@@ -50,7 +52,7 @@ export function AuthGateModal({
           mode === "register"
             ? await api.register(email.trim(), password, displayName.trim())
             : await api.login(email.trim(), password);
-        onSuccess(res.user);
+        await onSuccess(res.user);
       }
     } catch (err) {
       setError((err as Error).message || "Authentication failed.");
@@ -100,9 +102,9 @@ export function AuthGateModal({
           </div>
         )}
 
-        {error && (
+        {(error || externalError) && (
           <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300">
-            {error}
+            {error || externalError}
           </div>
         )}
 

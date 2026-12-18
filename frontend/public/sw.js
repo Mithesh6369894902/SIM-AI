@@ -1,5 +1,5 @@
 /* SIM AI Service Worker — Static Shell Only (Never caches API, Auth, or Shield data) */
-const CACHE_VERSION = "sim-ai-static-v1";
+const CACHE_VERSION = "sim-ai-static-v2";
 const STATIC_SHELL = [
   "/",
   "/index.html",

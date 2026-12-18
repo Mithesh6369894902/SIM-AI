@@ -6,11 +6,22 @@
   "outputDirectory": "frontend/dist",
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|ocr/).*)",
+      "source": "/api/:path*",
+      "destination": "https://sim-ai-912n.onrender.com/api/:path*"
+    },
+    {
+      "source": "/((?!api/|assets/|ocr/|icons/).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, max-age=0" },
+        { "key": "Pragma", "value": "no-cache" }
+      ]
+    },
     {
       "source": "/(.*)",
       "headers": [

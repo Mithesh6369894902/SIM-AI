@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Download, LogIn, LogOut, Menu, WifiOff } from "lucide-react";
 import { api, type AuthStatus } from "./api/client";
 import { AuthGateModal } from "./components/AuthGateModal";
@@ -62,6 +62,9 @@ function SimAiApp() {
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authSessionError, setAuthSessionError] = useState<string | null>(null);
+  const [healthStatus, setHealthStatus] = useState<"checking" | "connected" | "disconnected" | "unavailable">("checking");
+  const refreshSeqRef = useRef(0);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -80,32 +83,49 @@ function SimAiApp() {
     };
   }, []);
 
+  const refreshHealth = useCallback(async () => {
+    setHealthStatus((prev) => (prev === "connected" ? prev : "checking"));
+    try {
+      const h = await api.getHealth();
+      setHealth(h);
+      setHealthStatus(h.database_connected ? "connected" : "disconnected");
+    } catch {
+      setHealthStatus("unavailable");
+    }
+  }, []);
+
+  const refreshWorkspace = useCallback(async () => {
+    const [capsRes, convsRes, contsRes, intsRes, dashRes] = await Promise.allSettled([
+      api.getCapabilities(),
+      api.listConversations(searchQuery || undefined),
+      api.listContent(),
+      api.listIntentions(),
+      api.getDashboard(),
+    ]);
+    if (capsRes.status === "fulfilled") setCapabilities(capsRes.value);
+    if (convsRes.status === "fulfilled") setConversations(convsRes.value);
+    if (contsRes.status === "fulfilled") setContents(contsRes.value);
+    if (intsRes.status === "fulfilled") setIntentions(intsRes.value);
+    if (dashRes.status === "fulfilled") setDashboard(dashRes.value);
+  }, [searchQuery]);
+
   const refreshAll = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
+    void refreshHealth();
     try {
       const auth = await api.getAuthMe();
+      if (seq !== refreshSeqRef.current) return;
       setAuthStatus(auth);
       if (auth.require_auth && !auth.authenticated) {
         setAuthModalOpen(true);
         return;
       }
-      const [h, caps, convs, conts, ints, dash] = await Promise.all([
-        api.getHealth(),
-        api.getCapabilities(),
-        api.listConversations(searchQuery || undefined),
-        api.listContent(),
-        api.listIntentions(),
-        api.getDashboard(),
-      ]);
-      setHealth(h);
-      setCapabilities(caps);
-      setConversations(convs);
-      setContents(conts);
-      setIntentions(ints);
-      setDashboard(dash);
+      setAuthModalOpen(false);
+      await refreshWorkspace();
     } catch {
       // backend may still be starting or offline
     }
-  }, [searchQuery]);
+  }, [refreshHealth, refreshWorkspace]);
 
   useEffect(() => {
     if (mode === "intelligence") {
@@ -258,6 +278,11 @@ function SimAiApp() {
                 onClick={async () => {
                   await api.logout();
                   setActiveConv(null);
+                  setConversations([]);
+                  setContents([]);
+                  setIntentions([]);
+                  setDashboard(null);
+                  setAuthSessionError(null);
                   await refreshAll();
                 }}
                 title={`Signed in as ${authStatus.user.email}`}
@@ -336,7 +361,9 @@ function SimAiApp() {
                     }}
                   />
                 )}
-                {activePage === "settings" && <SettingsPage health={health} onRefreshAll={refreshAll} />}
+                {activePage === "settings" && (
+                  <SettingsPage health={health} healthStatus={healthStatus} onRefreshAll={refreshAll} />
+                )}
               </>
             )}
           </Suspense>
@@ -346,12 +373,26 @@ function SimAiApp() {
       <AuthGateModal
         open={authModalOpen && mode === "intelligence"}
         required={Boolean(authStatus?.require_auth && !authStatus?.authenticated)}
-        onSuccess={() => {
+        externalError={authSessionError}
+        onSuccess={async () => {
+          setAuthSessionError(null);
+          const me = await api.getAuthMe();
+          setAuthStatus(me);
+          if (me.require_auth && !me.authenticated) {
+            setAuthSessionError(
+              "Sign-in succeeded, but your browser did not retain the session cookie. Please allow cookies for this site and retry."
+            );
+            return;
+          }
           setAuthModalOpen(false);
-          refreshAll();
+          await Promise.all([refreshHealth(), refreshWorkspace()]);
         }}
-        onClose={() => setAuthModalOpen(false)}
+        onClose={() => {
+          setAuthSessionError(null);
+          setAuthModalOpen(false);
+        }}
         onSwitchToShield={() => {
+          setAuthSessionError(null);
           setAuthModalOpen(false);
           handleModeSwitch("shield");
         }}

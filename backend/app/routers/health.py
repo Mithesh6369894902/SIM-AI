@@ -31,11 +31,14 @@ async def health_check(db: Session = Depends(get_db)):
     else:
         ollama_ok, models = False, []
 
+    db_type = "SQLite WAL" if settings.database_url.startswith("sqlite") else "PostgreSQL"
+
     return HealthResponse(
         status="ok" if db_ok else "degraded",
         app_name=settings.app_name,
         version=settings.app_version,
         database_connected=db_ok,
+        database_type=db_type,
         ollama_connected=ollama_ok,
         ollama_model=active_model,
         available_models=models,
